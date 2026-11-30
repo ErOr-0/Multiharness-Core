@@ -152,6 +152,7 @@ The implementer runs headless, with the plan on stdin. The result says:
 - the files and commands it reported;
 - any actions it was refused;
 - `git`: what `git status` and `git diff --stat` show afterwards, plus `job_changes` and `job_diff_stat`, which show only what changed while the job ran, even in a workspace that already had uncommitted changes.
+- `checks`: the commands passed as checks, which harness-bridge runs itself after the agent completes, with their exit codes and the end of their output (the full output is in `checks.log` next to the job log).
 
 The planner reviews the repository itself, not just the report, and sends
 fixes to the same session.
@@ -203,6 +204,7 @@ harness-bridge wait JOB --max 9m      # repeat while status is "running"
 harness-bridge start --session ID < fixes.md
 harness-bridge cancel JOB
 harness-bridge run --to opencode < plan.md   # block until it ends
+harness-bridge start --check "go test ./..." < plan.md   # also run the checks after the agent
 harness-bridge setup --planner claude --implementer codex --yes   # setup without questions
 harness-bridge setup --planner claude --implementer codex --model NAME --reasoning LEVEL   # the implementer's model and reasoning for every job
 harness-bridge setup --planner muse --implementer codex --dir PROJECT   # instruction files instead of MCP
@@ -219,9 +221,12 @@ Run `harness-bridge help` for every option. A few places to know:
 The workflow is instructions to the planner, so a planner can skip a step. The
 bridge itself guarantees:
 - timeouts and cancellation that stop the whole process tree;
-- a report with independent Git evidence for every job;
+- a report with independent Git evidence for every job, and the results of the checks the planner passed, run by harness-bridge itself;
 - no prompt ever passes through a shell;
 - installs only after you confirm, in setup.
+
+Checks run without a shell, as the user, in the project folder: the same access
+the planner's own shell commands have.
 
 The MCP tools can't install anything.
 

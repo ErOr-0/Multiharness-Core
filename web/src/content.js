@@ -130,6 +130,10 @@ export const reportFields = [
     "git",
     "`git status` and `git diff --stat` afterwards; `dirty_before` counts changes that were already there, and `job_changes` lists only what the job changed.",
   ],
+  [
+    "checks",
+    "Commands harness-bridge ran itself after the agent finished, with exit codes and output.",
+  ],
   ["recent · next", "Latest activity while running, and what to call next."],
 ];
 

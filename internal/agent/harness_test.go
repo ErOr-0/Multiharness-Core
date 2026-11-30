@@ -128,6 +128,11 @@ func countArgs(args []string, want string) int {
 
 func TestParseRequestRejects(t *testing.T) {
 	dir := t.TempDir()
+	eleven := []string{"--to", "codex"}
+	for range 11 {
+		eleven = append(eleven, "--check", "x")
+	}
+	eleven = append(eleven, "--prompt", "x")
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -140,6 +145,9 @@ func TestParseRequestRejects(t *testing.T) {
 		{[]string{"--to", "codex", "--allow", "Bash(ls)", "--prompt", "x"}, "--allow applies to Claude"},
 		{[]string{"--to", "claude", "--allow", "Read,Write", "--prompt", "x"}, "one tool rule per flag"},
 		{[]string{"--to", "codex", "--model", "gpt&calc", "--prompt", "x"}, "unsupported characters"},
+		{[]string{"--to", "codex", "--check", "a | b", "--prompt", "x"}, "no meaning here"},
+		{[]string{"--to", "codex", "--check", "", "--prompt", "x"}, "give one command per flag"},
+		{eleven, "at most 10 checks"},
 		{[]string{"--to", "codex", "do the thing"}, "harness arguments go after --"},
 		{[]string{"--to", "codex", "--dir", filepath.Join(dir, "missing"), "--prompt", "x"}, "is not a directory"},
 		{[]string{"--to", "codex", "--prompt", "  "}, "the prompt is empty"},

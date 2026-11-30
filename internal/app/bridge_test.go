@@ -127,6 +127,48 @@ func TestJobChangesEmptyWhenNothingChanged(t *testing.T) {
 	}
 }
 
+func TestRunReportsChecks(t *testing.T) {
+	t.Setenv(testkit.FakeEnv, "codex-ok")
+	dir := testkit.GitRepo(t)
+	r, code := testkit.Bridge(t, Run, "run", "--to", "codex", "--bin", testkit.TestExe(t), "--dir", dir, "--prompt", "add hello",
+		"--check", "git --version", "--check", "git no-such-subcommand-xyz", "--check", "no-such-tool-xyz")
+	if code != cli.ExitOK || r.Status != agent.StatusCompleted {
+		t.Fatalf("exit %d, report %+v", code, r)
+	}
+	if len(r.Checks) != 3 {
+		t.Fatalf("checks %+v", r.Checks)
+	}
+	if c := r.Checks[0]; c.ExitCode == nil || *c.ExitCode != 0 || !strings.Contains(c.Output, "git version") {
+		t.Fatalf("the first check: %+v", c)
+	}
+	if c := r.Checks[1]; c.ExitCode == nil || *c.ExitCode == 0 {
+		t.Fatalf("the failing check: %+v", c)
+	}
+	if c := r.Checks[2]; c.ExitCode != nil || !strings.Contains(c.Error, "not installed") {
+		t.Fatalf("the missing tool: %+v", c)
+	}
+	if !strings.HasPrefix(r.Next, "2 of 3 checks failed; to send fixes:") {
+		t.Fatalf("next %q", r.Next)
+	}
+	if log := testkit.Read(t, filepath.Join(filepath.Dir(r.Log), "checks.log")); !strings.Contains(log, "$ git --version") {
+		t.Fatalf("checks.log:\n%s", log)
+	}
+	if !slices.Equal(r.Git.JobChanges, []string{"A hello.txt"}) {
+		t.Fatalf("job_changes %v", r.Git.JobChanges)
+	}
+}
+
+func TestChecksSkippedWhenTheAgentFails(t *testing.T) {
+	t.Setenv(testkit.FakeEnv, "codex-fail")
+	r, _ := testkit.Bridge(t, Run, "run", "--to", "codex", "--bin", testkit.TestExe(t), "--dir", t.TempDir(), "--prompt", "x", "--check", "git --version")
+	if len(r.Checks) != 1 {
+		t.Fatalf("checks %+v", r.Checks)
+	}
+	if c := r.Checks[0]; c.ExitCode != nil || !strings.HasPrefix(c.Error, "skipped: the agent did not complete") {
+		t.Fatalf("check: %+v", c)
+	}
+}
+
 func TestRunFailures(t *testing.T) {
 	for _, tc := range []struct {
 		mode, to, status, error string

@@ -57,6 +57,7 @@ Options for start and run:
   --model NAME         model for the agent
   --reasoning LEVEL    reasoning effort for the agent
   --allow RULE         extra Claude Code tool rule, e.g. 'Bash(go test:*)' (repeatable)
+  --check COMMAND      after the agent completes, run COMMAND in --dir without a shell and report its exit code and output (repeatable, at most 10)
   --timeout DURATION   stop the agent after this long (default 60m)
   --prompt TEXT        prompt text instead of stdin
   --prompt-file FILE   read the prompt from FILE instead of stdin

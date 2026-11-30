@@ -28,6 +28,7 @@ type Request struct {
 	Model     string        `json:"model,omitempty"`
 	Reasoning string        `json:"reasoning,omitempty"`
 	Allow     []string      `json:"allow,omitempty"`
+	Checks    []string      `json:"checks,omitempty"`
 	Bin       string        `json:"bin,omitempty"`
 	Timeout   time.Duration `json:"timeout"`
 	ExtraArgs []string      `json:"extra_args,omitempty"`
@@ -49,7 +50,7 @@ func ParseRequest(name string, args []string, stdin io.Reader) (Request, error) 
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var req Request
-	var allow ruleList
+	var allow, checks ruleList
 	var prompt, promptFile string
 	fs.StringVar(&req.Harness, "to", "", "")
 	fs.StringVar(&req.Dir, "dir", ".", "")
@@ -58,6 +59,7 @@ func ParseRequest(name string, args []string, stdin io.Reader) (Request, error) 
 	fs.StringVar(&req.Model, "model", "", "")
 	fs.StringVar(&req.Reasoning, "reasoning", "", "")
 	fs.Var(&allow, "allow", "")
+	fs.Var(&checks, "check", "")
 	fs.DurationVar(&req.Timeout, "timeout", 60*time.Minute, "")
 	fs.StringVar(&prompt, "prompt", "", "")
 	fs.StringVar(&promptFile, "prompt-file", "", "")
@@ -72,6 +74,7 @@ func ParseRequest(name string, args []string, stdin io.Reader) (Request, error) 
 		req.ExtraArgs = fs.Args()
 	}
 	req.Allow = allow
+	req.Checks = checks
 	ApplyConfig(&req)
 	if err := req.Validate(); err != nil {
 		return Request{}, err
@@ -137,6 +140,17 @@ func (r *Request) Validate() error {
 	for _, rule := range r.Allow {
 		if strings.TrimSpace(rule) == "" || strings.ContainsAny(rule, ",\"\r\n") {
 			return fmt.Errorf("--allow %q: give one tool rule per flag, without commas, quotes or line breaks", rule)
+		}
+	}
+	if len(r.Checks) > 10 {
+		return errors.New("at most 10 checks")
+	}
+	for _, check := range r.Checks {
+		if strings.TrimSpace(check) == "" || len(check) > 1000 || strings.ContainsAny(check, "\r\n") {
+			return fmt.Errorf("--check %q: give one command per flag, up to 1000 bytes, without line breaks", check)
+		}
+		if _, err := SplitCommand(check); err != nil {
+			return fmt.Errorf("--check %q: %w", check, err)
 		}
 	}
 	if r.Timeout <= 0 {

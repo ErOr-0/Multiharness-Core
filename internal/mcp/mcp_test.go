@@ -181,7 +181,7 @@ func TestMCPDelegateAndWait(t *testing.T) {
 	dir := testkit.GitRepo(t)
 	c := startMCP(t)
 	c.request("initialize", map[string]any{"protocolVersion": "2025-06-18"})
-	started, failed := c.tool("delegate", map[string]any{"task": "add hello", "directory": dir})
+	started, failed := c.tool("delegate", map[string]any{"task": "add hello", "directory": dir, "checks": []string{"git --version"}})
 	if failed || started["status"] != agent.StatusRunning || started["harness"] != "codex" {
 		t.Fatalf("delegate: %v", started)
 	}
@@ -194,6 +194,10 @@ func TestMCPDelegateAndWait(t *testing.T) {
 	}
 	if status := done["git"].(map[string]any)["status"].([]any); len(status) != 1 || status[0] != "?? hello.txt" {
 		t.Fatalf("git: %v", done["git"])
+	}
+	checks := done["checks"].([]any)
+	if len(checks) != 1 || checks[0].(map[string]any)["exit_code"] != float64(0) {
+		t.Fatalf("checks: %v", done["checks"])
 	}
 	agents, _ := c.tool("agents", map[string]any{})
 	for _, a := range agents["list"].([]any) {
@@ -243,6 +247,7 @@ func TestMCPRejectsBadCalls(t *testing.T) {
 		{"delegate", map[string]any{"task": " ", "directory": t.TempDir(), "agent": "codex"}, "task is empty"},
 		{"delegate", map[string]any{"task": "x", "directory": t.TempDir()}, "until setup has chosen an implementer"},
 		{"delegate", map[string]any{"task": "x", "directory": t.TempDir(), "agent": "muse", "session_id": "s"}, "cannot continue a session"},
+		{"delegate", map[string]any{"task": "x", "directory": t.TempDir(), "agent": "codex", "checks": []string{"a | b"}}, "without a shell"},
 		{"wait", map[string]any{"job": "../x"}, "is not a job ID"},
 		{"route", map[string]any{"request": "x"}, "--provider is required"},
 		{"teleport", map[string]any{}, `unknown tool "teleport"`},
