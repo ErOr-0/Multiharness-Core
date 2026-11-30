@@ -2,7 +2,10 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -35,6 +38,9 @@ func TestRunCodexReportsChangesAndGitEvidence(t *testing.T) {
 	if r.Git == nil || !slices.Contains(r.Git.Status, "?? hello.txt") || r.Git.DirtyBefore != 0 {
 		t.Fatalf("git %+v", r.Git)
 	}
+	if !slices.Equal(r.Git.JobChanges, []string{"A hello.txt"}) || !strings.Contains(r.Git.JobDiffStat, "hello.txt") {
+		t.Fatalf("job_changes %v, job_diff_stat %q", r.Git.JobChanges, r.Git.JobDiffStat)
+	}
 	if !strings.Contains(r.Next, "--session thread-123") || len(r.Usage) == 0 || r.Recent != nil {
 		t.Fatalf("next %q, usage %s, recent %v", r.Next, r.Usage, r.Recent)
 	}
@@ -55,8 +61,69 @@ func TestRunClaudeReportsDenials(t *testing.T) {
 	if !strings.HasPrefix(r.Next, "allow what was denied") {
 		t.Fatalf("next %q", r.Next)
 	}
-	if r.Git == nil || r.Git.Status != nil || !strings.HasPrefix(r.Git.Note, "no Git evidence") {
+	if r.Git == nil || r.Git.Status != nil || r.Git.JobChanges != nil || !strings.HasPrefix(r.Git.Note, "no Git evidence") {
 		t.Fatalf("a folder without Git reports %+v", r.Git)
+	}
+}
+
+func TestJobChangesLeaveOutEarlierEdits(t *testing.T) {
+	dir := testkit.GitRepo(t)
+	testkit.Write(t, filepath.Join(dir, "tracked.txt"), "one\n")
+	for _, args := range [][]string{
+		{"-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "add", "tracked.txt"},
+		{"-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "init"},
+	} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v %s", strings.Join(args, " "), err, out)
+		}
+	}
+	// Two changes that were already there before the job ran.
+	testkit.Write(t, filepath.Join(dir, "tracked.txt"), "two\n")
+	testkit.Write(t, filepath.Join(dir, "old.txt"), "old\n")
+	t.Setenv(testkit.FakeEnv, "codex-ok")
+	r, code := testkit.Bridge(t, Run, "run", "--to", "codex", "--bin", testkit.TestExe(t), "--dir", dir, "--prompt", "add hello")
+	if code != cli.ExitOK || r.Status != agent.StatusCompleted {
+		t.Fatalf("exit %d, report %+v", code, r)
+	}
+	if r.Git == nil || r.Git.DirtyBefore != 2 {
+		t.Fatalf("git %+v", r.Git)
+	}
+	for _, line := range []string{" M tracked.txt", "?? old.txt", "?? hello.txt"} {
+		if !slices.Contains(r.Git.Status, line) {
+			t.Fatalf("status %v is missing %q", r.Git.Status, line)
+		}
+	}
+	if !slices.Equal(r.Git.JobChanges, []string{"A hello.txt"}) {
+		t.Fatalf("job_changes %v", r.Git.JobChanges)
+	}
+	if !strings.Contains(r.Git.JobDiffStat, "hello.txt") || strings.Contains(r.Git.JobDiffStat, "tracked.txt") || strings.Contains(r.Git.JobDiffStat, "old.txt") {
+		t.Fatalf("job_diff_stat %q", r.Git.JobDiffStat)
+	}
+	if !strings.Contains(r.Git.Note, "job_changes and job_diff_stat do not") {
+		t.Fatalf("note %q", r.Git.Note)
+	}
+	out, err := exec.Command("git", "-C", dir, "diff", "--cached", "--name-only").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(out)) != "" {
+		t.Fatalf("the user's index changed: %s", out)
+	}
+}
+
+func TestJobChangesEmptyWhenNothingChanged(t *testing.T) {
+	t.Setenv(testkit.FakeEnv, "codex-fail")
+	dir := testkit.GitRepo(t)
+	r, _ := testkit.Bridge(t, Run, "run", "--to", "codex", "--bin", testkit.TestExe(t), "--dir", dir, "--prompt", "x")
+	if r.Git == nil || r.Git.JobChanges == nil || len(r.Git.JobChanges) != 0 {
+		t.Fatalf("git %+v", r.Git)
+	}
+	data, err := json.Marshal(r.Git)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"job_changes":[]`) {
+		t.Fatalf("git JSON %s", data)
 	}
 }
 

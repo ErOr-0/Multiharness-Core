@@ -210,10 +210,15 @@ func checkCmdShimArgs(bin string, req Request) error {
 func Execute(ctx context.Context, turn Turn, req Request, t *Tracker) Report {
 	a := Named(req.Harness)
 	before, beforeErr := gitStatus(ctx, req.Dir)
+	var beforeTree string
+	treeErr := beforeErr
+	if beforeErr == nil {
+		beforeTree, treeErr = snapshotTree(ctx, req.Dir)
+	}
 	fail := func(msg string) Report {
 		r := t.Snapshot()
 		r.Recent, r.Status, r.Error = nil, StatusFailed, msg
-		r.Git = gitEvidence(req.Dir, before, beforeErr)
+		r.Git = gitEvidence(req.Dir, before, beforeErr, beforeTree, treeErr)
 		return r
 	}
 	var promptPath string
@@ -308,7 +313,7 @@ func Execute(ctx context.Context, turn Turn, req Request, t *Tracker) Report {
 			r.Error = describeExit(exitErr, tail.String())
 		}
 	}
-	r.Git = gitEvidence(req.Dir, before, beforeErr)
+	r.Git = gitEvidence(req.Dir, before, beforeErr, beforeTree, treeErr)
 	return r
 }
 

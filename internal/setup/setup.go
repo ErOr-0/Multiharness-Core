@@ -326,7 +326,7 @@ func plannerInstructions(p, impl *agent.Adapter, router string) string {
 		b.WriteString("\n")
 	}
 	step++
-	fmt.Fprintf(&b, "%d. **Review the repository, not the report.** Run `git diff` and the project's checks yourself, and compare the result with the plan. If `git.dirty_before` is above 0, the workspace already had uncommitted changes before %s started.\n", step, impl.Title)
+	fmt.Fprintf(&b, "%d. **Review the repository, not the report.** Run `git diff` and the project's checks yourself, and compare the result with the plan. `git.job_changes` lists only what changed while the job ran; if `git.dirty_before` is above 0, `git status` and `git diff` also show changes that were already there before %s started.\n", step, impl.Title)
 	step++
 	repair := "send the specific fixes as a new job that repeats the context it needs, because " + impl.Title + " cannot continue a session"
 	switch {

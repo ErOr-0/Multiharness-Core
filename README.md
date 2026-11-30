@@ -151,7 +151,7 @@ The implementer runs headless, with the plan on stdin. The result says:
 - the agent's final `message`;
 - the files and commands it reported;
 - any actions it was refused;
-- `git`: what `git status` and `git diff --stat` show afterwards.
+- `git`: what `git status` and `git diff --stat` show afterwards, plus `job_changes` and `job_diff_stat`, which show only what changed while the job ran, even in a workspace that already had uncommitted changes.
 
 The planner reviews the repository itself, not just the report, and sends
 fixes to the same session.

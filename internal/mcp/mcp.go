@@ -419,7 +419,7 @@ func Instructions(cfg config.Config) string {
 	fmt.Fprintf(&b, "%d. Read what you need, then write a plan %s can follow without asking questions: the goal, the files to change, the steps, the checks to run and what done looks like. End it with: \"When you finish, reply with what you changed, the checks you ran and their results, and anything you could not do.\"\n", step, impl.Title)
 	fmt.Fprintf(&b, "%d. Call delegate with the plan as task and directory set to the project's absolute path. Don't edit the code yourself.\n", step+1)
 	fmt.Fprintf(&b, "%d. Call wait with the job id, and again while status is \"running\".\n", step+2)
-	fmt.Fprintf(&b, "%d. Review the repository, not the report: run git diff and the project's checks yourself and compare the result with the plan. If git.dirty_before is above 0, the workspace already had uncommitted changes.\n", step+3)
+	fmt.Fprintf(&b, "%d. Review the repository, not the report: run git diff and the project's checks yourself and compare the result with the plan. git.job_changes lists only what changed while the job ran; if git.dirty_before is above 0, git status and git diff also show changes that were there before.\n", step+3)
 	repair := "call delegate again with the specific fixes and the session_id from the report, so the agent continues its session"
 	if !impl.Resume {
 		repair = "call delegate again with the fixes and the context they need, because " + impl.Title + " cannot continue a session"

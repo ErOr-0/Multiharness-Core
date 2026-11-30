@@ -65,7 +65,8 @@ export const workflowSteps = [
       "  ],",
       '  "git": {',
       '    "dirty_before": 0,',
-      '    "status": [" M server.go", "?? health_test.go"]',
+      '    "status": [" M server.go", "?? health_test.go"],',
+      '    "job_changes": ["M server.go", "A health_test.go"]',
       "  }",
       "}",
     ],
@@ -127,7 +128,7 @@ export const reportFields = [
   ["permission_denied", "Actions the CLI refused to take."],
   [
     "git",
-    "`git status` and `git diff --stat` afterwards; `dirty_before` counts changes that were already there.",
+    "`git status` and `git diff --stat` afterwards; `dirty_before` counts changes that were already there, and `job_changes` lists only what the job changed.",
   ],
   ["recent · next", "Latest activity while running, and what to call next."],
 ];
