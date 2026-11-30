@@ -39,6 +39,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return job.CmdWait(rest, stdout, stderr)
 	case "cancel":
 		return job.CmdCancel(rest, stdout, stderr)
+	case "jobs":
+		return job.CmdJobs(rest, stdout, stderr)
 	case "setup":
 		return setup.CmdSetup(rest, stdin, stdout, stderr)
 	case "disconnect":

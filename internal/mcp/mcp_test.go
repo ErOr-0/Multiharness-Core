@@ -128,7 +128,7 @@ func TestMCPHandshake(t *testing.T) {
 	for _, tool := range c.request("tools/list", map[string]any{})["result"].(map[string]any)["tools"].([]any) {
 		names = append(names, tool.(map[string]any)["name"].(string))
 	}
-	if strings.Join(names, ",") != "delegate,wait,cancel,route,agents" {
+	if strings.Join(names, ",") != "delegate,wait,cancel,jobs,route,agents" {
 		t.Fatalf("tools %v", names)
 	}
 	if pong := c.request("ping", nil); pong["result"] == nil {
@@ -208,6 +208,36 @@ func TestMCPDelegateAndWait(t *testing.T) {
 	}
 }
 
+func TestMCPJobsListsDelegatedJob(t *testing.T) {
+	testkit.FakeCLIs(t, "codex")
+	testkit.UseConfig(t, config.Config{Planner: "claude", Implementer: "codex"})
+	t.Setenv(testkit.FakeEnv, "codex-ok")
+	dir := testkit.GitRepo(t)
+	c := startMCP(t)
+	c.request("initialize", map[string]any{"protocolVersion": "2025-06-18"})
+	started, failed := c.tool("delegate", map[string]any{"task": "add hello", "directory": dir})
+	if failed || started["status"] != agent.StatusRunning {
+		t.Fatalf("delegate: %v", started)
+	}
+	done, _ := c.tool("wait", map[string]any{"job": started["job"], "max_seconds": 30})
+	if done["status"] != agent.StatusCompleted {
+		t.Fatalf("wait: %v", done)
+	}
+	out, failed := c.tool("jobs", map[string]any{"directory": dir})
+	if failed {
+		t.Fatalf("jobs: %v", out)
+	}
+	found := false
+	for _, e := range out["list"].([]any) {
+		if e.(map[string]any)["job"] == started["job"] {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("jobs does not list %v: %v", started["job"], out)
+	}
+}
+
 func TestMCPWaitReportsProgressAndCancel(t *testing.T) {
 	testkit.FakeCLIs(t, "codex")
 	t.Setenv(testkit.FakeEnv, "codex-slow")
@@ -249,6 +279,7 @@ func TestMCPRejectsBadCalls(t *testing.T) {
 		{"delegate", map[string]any{"task": "x", "directory": t.TempDir(), "agent": "muse", "session_id": "s"}, "cannot continue a session"},
 		{"delegate", map[string]any{"task": "x", "directory": t.TempDir(), "agent": "codex", "checks": []string{"a | b"}}, "without a shell"},
 		{"wait", map[string]any{"job": "../x"}, "is not a job ID"},
+		{"jobs", map[string]any{"status": "bogus"}, "use one of"},
 		{"route", map[string]any{"request": "x"}, "--provider is required"},
 		{"teleport", map[string]any{}, `unknown tool "teleport"`},
 	} {

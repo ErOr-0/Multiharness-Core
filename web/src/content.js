@@ -96,6 +96,7 @@ export const mcpTools = [
   ["delegate", "Hand a plan to the implementer. Returns a job id at once."],
   ["wait", "Progress while the job runs, the report when it ends."],
   ["cancel", "Stop a job. Edits it already made stay in the workspace."],
+  ["jobs", "Recent jobs, newest first, to find one whose id was lost."],
   ["route", "Ask Jev or Laya whether a request needs a plan."],
   ["agents", "Which agent CLIs are installed, and the roles you chose."],
 ];
@@ -140,7 +141,7 @@ export const reportFields = [
 export const faqs = [
   [
     "What is harness-bridge, exactly?",
-    "A small Go program that lets one coding agent hand work to a different agent CLI and read back what happened. There is no orchestrator, terminal UI or container. Setup connects it to the planner as an MCP server, so the planner gets `delegate`, `wait`, `cancel`, `route` and `agents` tools, and its own agent loop is the workflow.",
+    "A small Go program that lets one coding agent hand work to a different agent CLI and read back what happened. There is no orchestrator, terminal UI or container. Setup connects it to the planner as an MCP server, so the planner gets `delegate`, `wait`, `cancel`, `jobs`, `route` and `agents` tools, and its own agent loop is the workflow.",
   ],
   [
     "Do I need Go?",

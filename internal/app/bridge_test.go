@@ -245,6 +245,32 @@ func TestStartThenCancel(t *testing.T) {
 	}
 }
 
+func TestJobsListsARunJob(t *testing.T) {
+	t.Setenv("HARNESS_BRIDGE_HOME", t.TempDir())
+	t.Setenv(testkit.FakeEnv, "codex-ok")
+	dir := testkit.GitRepo(t)
+	r, code := testkit.Bridge(t, Run, "run", "--to", "codex", "--bin", testkit.TestExe(t), "--dir", dir, "--prompt", "add hello")
+	if code != cli.ExitOK || r.Status != agent.StatusCompleted {
+		t.Fatalf("exit %d, report %+v", code, r)
+	}
+	var out, errOut bytes.Buffer
+	if code := Run([]string{"jobs", "--dir", dir}, strings.NewReader(""), &out, &errOut); code != cli.ExitOK {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	var list []job.Summary
+	if err := json.Unmarshal(out.Bytes(), &list); err != nil {
+		t.Fatalf("jobs output %q: %v", out.String(), err)
+	}
+	if len(list) != 1 || list[0].Job != r.Job || list[0].Status != agent.StatusCompleted || list[0].Task != "add hello" {
+		t.Fatalf("jobs %+v", list)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := Run([]string{"jobs", "--status", "bogus"}, strings.NewReader(""), &out, &errOut); code != cli.ExitUsage {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+}
+
 func TestUnknownCommandAndJobID(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := Run([]string{"bogus"}, nil, &out, &errOut); code != cli.ExitUsage || !strings.Contains(errOut.String(), `unknown command "bogus"`) {

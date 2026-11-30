@@ -13,7 +13,7 @@ Claude Code plans, Codex CLI implements, and Claude Code reviews the result.
 - [Updating](#updating): new releases, automatically or by hand
 
 **Reference**
-- [How it works](#how-it-works): the MCP server and its five tools
+- [How it works](#how-it-works): the MCP server and its six tools
 - [Supported agents](#supported-agents): which agents can plan and implement
 - [Routing with Jev or Laya](#routing-with-jev-or-laya): skip planning for small requests
 - [Command line](#command-line): the same tools from a shell
@@ -135,13 +135,14 @@ Setup registers `harness-bridge mcp` as an MCP server with the planner, once,
 for all projects. For Claude Code that is `claude mcp add --scope user`, and it
 writes its instructions into the global `~/.claude/CLAUDE.md`. The
 planner starts the server itself whenever it runs. The server gives the
-planner five tools, and its instructions tell the planner how to use them:
+planner six tools, and its instructions tell the planner how to use them:
 
 | Tool | What it does |
 | ---- | ------------ |
 | `delegate` | Starts the implementer on a plan, in the background, and returns a job id |
 | `wait`     | Returns the result, or the latest progress while the job runs |
 | `cancel`   | Stops a job |
+| `jobs`     | Lists recent jobs, newest first, to find one whose id was lost |
 | `route`    | Asks Jev or Laya whether a request needs a plan at all |
 | `agents`   | Lists the agents, whether each is installed, and their roles |
 
@@ -203,6 +204,7 @@ harness-bridge start < plan.md        # the implementer chosen in setup; prints 
 harness-bridge wait JOB --max 9m      # repeat while status is "running"
 harness-bridge start --session ID < fixes.md
 harness-bridge cancel JOB
+harness-bridge jobs --dir . --status running   # find a job whose id you lost
 harness-bridge run --to opencode < plan.md   # block until it ends
 harness-bridge start --check "go test ./..." < plan.md   # also run the checks after the agent
 harness-bridge setup --planner claude --implementer codex --yes   # setup without questions
@@ -248,9 +250,9 @@ fake CLIs. They don't run real agents.
 | `internal/app` | The command dispatcher, and the tests that run whole commands |
 | `internal/cli` | Exit codes, the usage text, the version and the terminal check |
 | `internal/agent` | One adapter per agent CLI, the request, the report and the code that runs one headless turn |
-| `internal/job` | Jobs: `start`, `run`, `wait`, `cancel` and the background worker |
+| `internal/job` | Jobs: `start`, `run`, `wait`, `cancel`, `jobs` and the background worker |
 | `internal/route` | The `route` command for Jev and Laya |
-| `internal/mcp` | The MCP server and its five tools |
+| `internal/mcp` | The MCP server and its six tools |
 | `internal/setup` | `setup`, the wizard, each planner's connection, `disconnect` and `uninstall` |
 | `internal/update` | Checking for a new release and installing it in place |
 | `internal/config` | The saved setup choices |

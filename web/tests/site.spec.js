@@ -379,7 +379,7 @@ test("jobs section lists the planner's tools, statuses and report fields", async
   const jobs = page.locator("#jobs");
   await expect(
     page.getByRole("list", { name: "MCP tools" }).locator("li > code"),
-  ).toHaveText(["delegate", "wait", "cancel", "route", "agents"]);
+  ).toHaveText(["delegate", "wait", "cancel", "jobs", "route", "agents"]);
   for (const command of [
     "harness-bridge start < plan.md",
     "harness-bridge wait JOB --max 9m",
