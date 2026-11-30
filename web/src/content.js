@@ -65,7 +65,8 @@ export const workflowSteps = [
       "  ],",
       '  "git": {',
       '    "dirty_before": 0,',
-      '    "status": [" M server.go", "?? health_test.go"]',
+      '    "status": [" M server.go", "?? health_test.go"],',
+      '    "job_changes": ["M server.go", "A health_test.go"]',
       "  }",
       "}",
     ],
@@ -95,6 +96,7 @@ export const mcpTools = [
   ["delegate", "Hand a plan to the implementer. Returns a job id at once."],
   ["wait", "Progress while the job runs, the report when it ends."],
   ["cancel", "Stop a job. Edits it already made stay in the workspace."],
+  ["jobs", "Recent jobs, newest first, to find one whose id was lost."],
   ["route", "Ask Jev or Laya whether a request needs a plan."],
   ["agents", "Which agent CLIs are installed, and the roles you chose."],
 ];
@@ -127,7 +129,11 @@ export const reportFields = [
   ["permission_denied", "Actions the CLI refused to take."],
   [
     "git",
-    "`git status` and `git diff --stat` afterwards; `dirty_before` counts changes that were already there.",
+    "`git status` and `git diff --stat` afterwards; `dirty_before` counts changes that were already there, and `job_changes` lists only what the job changed.",
+  ],
+  [
+    "checks",
+    "Commands harness-bridge ran itself after the agent finished, with exit codes and output.",
   ],
   ["recent · next", "Latest activity while running, and what to call next."],
 ];
@@ -135,7 +141,7 @@ export const reportFields = [
 export const faqs = [
   [
     "What is harness-bridge, exactly?",
-    "A small Go program that lets one coding agent hand work to a different agent CLI and read back what happened. There is no orchestrator, terminal UI or container. Setup connects it to the planner as an MCP server, so the planner gets `delegate`, `wait`, `cancel`, `route` and `agents` tools, and its own agent loop is the workflow.",
+    "A small Go program that lets one coding agent hand work to a different agent CLI and read back what happened. There is no orchestrator, terminal UI or container. Setup connects it to the planner as an MCP server, so the planner gets `delegate`, `wait`, `cancel`, `jobs`, `route` and `agents` tools, and its own agent loop is the workflow.",
   ],
   [
     "Do I need Go?",

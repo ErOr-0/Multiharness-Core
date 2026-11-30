@@ -13,7 +13,7 @@ Claude Code plans, Codex CLI implements, and Claude Code reviews the result.
 - [Updating](#updating): new releases, automatically or by hand
 
 **Reference**
-- [How it works](#how-it-works): the MCP server and its five tools
+- [How it works](#how-it-works): the MCP server and its six tools
 - [Supported agents](#supported-agents): which agents can plan and implement
 - [Routing with Jev or Laya](#routing-with-jev-or-laya): skip planning for small requests
 - [Command line](#command-line): the same tools from a shell
@@ -135,13 +135,14 @@ Setup registers `harness-bridge mcp` as an MCP server with the planner, once,
 for all projects. For Claude Code that is `claude mcp add --scope user`, and it
 writes its instructions into the global `~/.claude/CLAUDE.md`. The
 planner starts the server itself whenever it runs. The server gives the
-planner five tools, and its instructions tell the planner how to use them:
+planner six tools, and its instructions tell the planner how to use them:
 
 | Tool | What it does |
 | ---- | ------------ |
 | `delegate` | Starts the implementer on a plan, in the background, and returns a job id |
 | `wait`     | Returns the result, or the latest progress while the job runs |
 | `cancel`   | Stops a job |
+| `jobs`     | Lists recent jobs, newest first, to find one whose id was lost |
 | `route`    | Asks Jev or Laya whether a request needs a plan at all |
 | `agents`   | Lists the agents, whether each is installed, and their roles |
 
@@ -151,7 +152,8 @@ The implementer runs headless, with the plan on stdin. The result says:
 - the agent's final `message`;
 - the files and commands it reported;
 - any actions it was refused;
-- `git`: what `git status` and `git diff --stat` show afterwards.
+- `git`: what `git status` and `git diff --stat` show afterwards, plus `job_changes` and `job_diff_stat`, which show only what changed while the job ran, even in a workspace that already had uncommitted changes.
+- `checks`: the commands passed as checks, which harness-bridge runs itself after the agent completes, with their exit codes and the end of their output (the full output is in `checks.log` next to the job log).
 
 The planner reviews the repository itself, not just the report, and sends
 fixes to the same session.
@@ -202,7 +204,9 @@ harness-bridge start < plan.md        # the implementer chosen in setup; prints 
 harness-bridge wait JOB --max 9m      # repeat while status is "running"
 harness-bridge start --session ID < fixes.md
 harness-bridge cancel JOB
+harness-bridge jobs --dir . --status running   # find a job whose id you lost
 harness-bridge run --to opencode < plan.md   # block until it ends
+harness-bridge start --check "go test ./..." < plan.md   # also run the checks after the agent
 harness-bridge setup --planner claude --implementer codex --yes   # setup without questions
 harness-bridge setup --planner claude --implementer codex --model NAME --reasoning LEVEL   # the implementer's model and reasoning for every job
 harness-bridge setup --planner muse --implementer codex --dir PROJECT   # instruction files instead of MCP
@@ -219,9 +223,12 @@ Run `harness-bridge help` for every option. A few places to know:
 The workflow is instructions to the planner, so a planner can skip a step. The
 bridge itself guarantees:
 - timeouts and cancellation that stop the whole process tree;
-- a report with independent Git evidence for every job;
+- a report with independent Git evidence for every job, and the results of the checks the planner passed, run by harness-bridge itself;
 - no prompt ever passes through a shell;
 - installs only after you confirm, in setup.
+
+Checks run without a shell, as the user, in the project folder: the same access
+the planner's own shell commands have.
 
 The MCP tools can't install anything.
 
@@ -243,9 +250,9 @@ fake CLIs. They don't run real agents.
 | `internal/app` | The command dispatcher, and the tests that run whole commands |
 | `internal/cli` | Exit codes, the usage text, the version and the terminal check |
 | `internal/agent` | One adapter per agent CLI, the request, the report and the code that runs one headless turn |
-| `internal/job` | Jobs: `start`, `run`, `wait`, `cancel` and the background worker |
+| `internal/job` | Jobs: `start`, `run`, `wait`, `cancel`, `jobs` and the background worker |
 | `internal/route` | The `route` command for Jev and Laya |
-| `internal/mcp` | The MCP server and its five tools |
+| `internal/mcp` | The MCP server and its six tools |
 | `internal/setup` | `setup`, the wizard, each planner's connection, `disconnect` and `uninstall` |
 | `internal/update` | Checking for a new release and installing it in place |
 | `internal/config` | The saved setup choices |

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,7 +24,7 @@ import (
 )
 
 // harness-bridge mcp is a stdio MCP server (newline-delimited JSON-RPC 2.0),
-// so a planner agent gets delegate, wait, cancel, route and agents tools
+// so a planner agent gets delegate, wait, cancel, jobs, route and agents tools
 // without per-project files. The planner starts it; nothing else runs.
 
 const (
@@ -237,6 +238,7 @@ func (s *mcpServer) call(name string, args json.RawMessage, progressToken any) (
 			Model          string   `json:"model"`
 			Reasoning      string   `json:"reasoning"`
 			Allow          []string `json:"allow"`
+			Checks         []string `json:"checks"`
 			ExtraArgs      []string `json:"extra_args"`
 			TimeoutMinutes float64  `json:"timeout_minutes"`
 		}
@@ -244,7 +246,7 @@ func (s *mcpServer) call(name string, args json.RawMessage, progressToken any) (
 			return bad(err)
 		}
 		req := agent.Request{Harness: in.Agent, Dir: in.Directory, Session: in.SessionID, Sandbox: "workspace-write",
-			Model: in.Model, Reasoning: in.Reasoning, Allow: in.Allow, ExtraArgs: in.ExtraArgs, Timeout: 60 * time.Minute}
+			Model: in.Model, Reasoning: in.Reasoning, Allow: in.Allow, Checks: in.Checks, ExtraArgs: in.ExtraArgs, Timeout: 60 * time.Minute}
 		if in.ReadOnly {
 			req.Sandbox = "read-only"
 		}
@@ -305,6 +307,23 @@ func (s *mcpServer) call(name string, args json.RawMessage, progressToken any) (
 			return bad(err)
 		}
 		return mcpReport(j.Wait(s.ctx, 30*time.Second)), false
+	case "jobs":
+		var in struct {
+			Directory string  `json:"directory"`
+			Status    string  `json:"status"`
+			Limit     float64 `json:"limit"`
+		}
+		if err := json.Unmarshal(args, &in); err != nil {
+			return bad(err)
+		}
+		if in.Status != "" && !slices.Contains(job.Statuses, in.Status) {
+			return bad(fmt.Errorf("status %q: use one of %s", in.Status, strings.Join(job.Statuses, ", ")))
+		}
+		list, err := job.List(job.ListOptions{Dir: in.Directory, Status: in.Status, Limit: int(in.Limit)})
+		if err != nil {
+			return bad(err)
+		}
+		return toJSON(list), false
 	case "route":
 		var in struct {
 			Request  string `json:"request"`
@@ -417,9 +436,9 @@ func Instructions(cfg config.Config) string {
 		step++
 	}
 	fmt.Fprintf(&b, "%d. Read what you need, then write a plan %s can follow without asking questions: the goal, the files to change, the steps, the checks to run and what done looks like. End it with: \"When you finish, reply with what you changed, the checks you ran and their results, and anything you could not do.\"\n", step, impl.Title)
-	fmt.Fprintf(&b, "%d. Call delegate with the plan as task and directory set to the project's absolute path. Don't edit the code yourself.\n", step+1)
-	fmt.Fprintf(&b, "%d. Call wait with the job id, and again while status is \"running\".\n", step+2)
-	fmt.Fprintf(&b, "%d. Review the repository, not the report: run git diff and the project's checks yourself and compare the result with the plan. If git.dirty_before is above 0, the workspace already had uncommitted changes.\n", step+3)
+	fmt.Fprintf(&b, "%d. Call delegate with the plan as task, directory set to the project's absolute path, and checks set to the commands that verify the work (for example [\"go test ./...\"]). Don't edit the code yourself.\n", step+1)
+	fmt.Fprintf(&b, "%d. Call wait with the job id, and again while status is \"running\". If you no longer have the job id, call jobs.\n", step+2)
+	fmt.Fprintf(&b, "%d. Review the repository, not the report: run git diff and compare the result with the plan. harness-bridge ran the report's checks itself, not the agent; run any other checks the project needs yourself. git.job_changes lists only what changed while the job ran; if git.dirty_before is above 0, git status and git diff also show changes that were there before.\n", step+3)
 	repair := "call delegate again with the specific fixes and the session_id from the report, so the agent continues its session"
 	if !impl.Resume {
 		repair = "call delegate again with the fixes and the context they need, because " + impl.Title + " cannot continue a session"
@@ -464,6 +483,7 @@ func mcpTools(cfg config.Config) []map[string]any {
 				"model":           str("Model for the agent."),
 				"reasoning":       str("Reasoning effort for the agent."),
 				"allow":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Claude Code only: extra tool rules such as Bash(go test:*)."},
+				"checks":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": `Commands harness-bridge runs itself in the directory after the agent completes, such as "go test ./...", without a shell (no pipes, redirects or &&). Their exit codes and output are in the result's checks.`},
 				"extra_args":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Arguments passed unchanged to the agent CLI, as its notes describe."},
 				"timeout_minutes": map[string]any{"type": "number", "description": "Stop the agent after this many minutes (default 60)."},
 			}, "task", "directory"),
@@ -481,6 +501,16 @@ func mcpTools(cfg config.Config) []map[string]any {
 			"name":        "cancel",
 			"description": "Stop a delegated job. Edits it already made stay in the workspace.",
 			"inputSchema": object(map[string]any{"job": str("The job id from delegate.")}, "job"),
+		},
+		{
+			"name":        "jobs",
+			"description": "List recent harness-bridge jobs, newest first, with their status, folder and the first line of their task. Use it to find a job id you no longer have.",
+			"inputSchema": object(map[string]any{
+				"directory": str("Only jobs in this project folder (absolute path)."),
+				"status":    map[string]any{"type": "string", "enum": job.Statuses, "description": "Only jobs with this status."},
+				"limit":     map[string]any{"type": "number", "description": "At most this many jobs (default 20, at most 200)."},
+			}),
+			"annotations": map[string]any{"readOnlyHint": true},
 		},
 		{
 			"name":        "route",

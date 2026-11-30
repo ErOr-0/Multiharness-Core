@@ -2,7 +2,10 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -35,6 +38,9 @@ func TestRunCodexReportsChangesAndGitEvidence(t *testing.T) {
 	if r.Git == nil || !slices.Contains(r.Git.Status, "?? hello.txt") || r.Git.DirtyBefore != 0 {
 		t.Fatalf("git %+v", r.Git)
 	}
+	if !slices.Equal(r.Git.JobChanges, []string{"A hello.txt"}) || !strings.Contains(r.Git.JobDiffStat, "hello.txt") {
+		t.Fatalf("job_changes %v, job_diff_stat %q", r.Git.JobChanges, r.Git.JobDiffStat)
+	}
 	if !strings.Contains(r.Next, "--session thread-123") || len(r.Usage) == 0 || r.Recent != nil {
 		t.Fatalf("next %q, usage %s, recent %v", r.Next, r.Usage, r.Recent)
 	}
@@ -55,8 +61,111 @@ func TestRunClaudeReportsDenials(t *testing.T) {
 	if !strings.HasPrefix(r.Next, "allow what was denied") {
 		t.Fatalf("next %q", r.Next)
 	}
-	if r.Git == nil || r.Git.Status != nil || !strings.HasPrefix(r.Git.Note, "no Git evidence") {
+	if r.Git == nil || r.Git.Status != nil || r.Git.JobChanges != nil || !strings.HasPrefix(r.Git.Note, "no Git evidence") {
 		t.Fatalf("a folder without Git reports %+v", r.Git)
+	}
+}
+
+func TestJobChangesLeaveOutEarlierEdits(t *testing.T) {
+	dir := testkit.GitRepo(t)
+	testkit.Write(t, filepath.Join(dir, "tracked.txt"), "one\n")
+	for _, args := range [][]string{
+		{"-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "add", "tracked.txt"},
+		{"-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "init"},
+	} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v %s", strings.Join(args, " "), err, out)
+		}
+	}
+	// Two changes that were already there before the job ran.
+	testkit.Write(t, filepath.Join(dir, "tracked.txt"), "two\n")
+	testkit.Write(t, filepath.Join(dir, "old.txt"), "old\n")
+	t.Setenv(testkit.FakeEnv, "codex-ok")
+	r, code := testkit.Bridge(t, Run, "run", "--to", "codex", "--bin", testkit.TestExe(t), "--dir", dir, "--prompt", "add hello")
+	if code != cli.ExitOK || r.Status != agent.StatusCompleted {
+		t.Fatalf("exit %d, report %+v", code, r)
+	}
+	if r.Git == nil || r.Git.DirtyBefore != 2 {
+		t.Fatalf("git %+v", r.Git)
+	}
+	for _, line := range []string{" M tracked.txt", "?? old.txt", "?? hello.txt"} {
+		if !slices.Contains(r.Git.Status, line) {
+			t.Fatalf("status %v is missing %q", r.Git.Status, line)
+		}
+	}
+	if !slices.Equal(r.Git.JobChanges, []string{"A hello.txt"}) {
+		t.Fatalf("job_changes %v", r.Git.JobChanges)
+	}
+	if !strings.Contains(r.Git.JobDiffStat, "hello.txt") || strings.Contains(r.Git.JobDiffStat, "tracked.txt") || strings.Contains(r.Git.JobDiffStat, "old.txt") {
+		t.Fatalf("job_diff_stat %q", r.Git.JobDiffStat)
+	}
+	if !strings.Contains(r.Git.Note, "job_changes and job_diff_stat do not") {
+		t.Fatalf("note %q", r.Git.Note)
+	}
+	out, err := exec.Command("git", "-C", dir, "diff", "--cached", "--name-only").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(out)) != "" {
+		t.Fatalf("the user's index changed: %s", out)
+	}
+}
+
+func TestJobChangesEmptyWhenNothingChanged(t *testing.T) {
+	t.Setenv(testkit.FakeEnv, "codex-fail")
+	dir := testkit.GitRepo(t)
+	r, _ := testkit.Bridge(t, Run, "run", "--to", "codex", "--bin", testkit.TestExe(t), "--dir", dir, "--prompt", "x")
+	if r.Git == nil || r.Git.JobChanges == nil || len(r.Git.JobChanges) != 0 {
+		t.Fatalf("git %+v", r.Git)
+	}
+	data, err := json.Marshal(r.Git)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"job_changes":[]`) {
+		t.Fatalf("git JSON %s", data)
+	}
+}
+
+func TestRunReportsChecks(t *testing.T) {
+	t.Setenv(testkit.FakeEnv, "codex-ok")
+	dir := testkit.GitRepo(t)
+	r, code := testkit.Bridge(t, Run, "run", "--to", "codex", "--bin", testkit.TestExe(t), "--dir", dir, "--prompt", "add hello",
+		"--check", "git --version", "--check", "git no-such-subcommand-xyz", "--check", "no-such-tool-xyz")
+	if code != cli.ExitOK || r.Status != agent.StatusCompleted {
+		t.Fatalf("exit %d, report %+v", code, r)
+	}
+	if len(r.Checks) != 3 {
+		t.Fatalf("checks %+v", r.Checks)
+	}
+	if c := r.Checks[0]; c.ExitCode == nil || *c.ExitCode != 0 || !strings.Contains(c.Output, "git version") {
+		t.Fatalf("the first check: %+v", c)
+	}
+	if c := r.Checks[1]; c.ExitCode == nil || *c.ExitCode == 0 {
+		t.Fatalf("the failing check: %+v", c)
+	}
+	if c := r.Checks[2]; c.ExitCode != nil || !strings.Contains(c.Error, "not installed") {
+		t.Fatalf("the missing tool: %+v", c)
+	}
+	if !strings.HasPrefix(r.Next, "2 of 3 checks failed; to send fixes:") {
+		t.Fatalf("next %q", r.Next)
+	}
+	if log := testkit.Read(t, filepath.Join(filepath.Dir(r.Log), "checks.log")); !strings.Contains(log, "$ git --version") {
+		t.Fatalf("checks.log:\n%s", log)
+	}
+	if !slices.Equal(r.Git.JobChanges, []string{"A hello.txt"}) {
+		t.Fatalf("job_changes %v", r.Git.JobChanges)
+	}
+}
+
+func TestChecksSkippedWhenTheAgentFails(t *testing.T) {
+	t.Setenv(testkit.FakeEnv, "codex-fail")
+	r, _ := testkit.Bridge(t, Run, "run", "--to", "codex", "--bin", testkit.TestExe(t), "--dir", t.TempDir(), "--prompt", "x", "--check", "git --version")
+	if len(r.Checks) != 1 {
+		t.Fatalf("checks %+v", r.Checks)
+	}
+	if c := r.Checks[0]; c.ExitCode != nil || !strings.HasPrefix(c.Error, "skipped: the agent did not complete") {
+		t.Fatalf("check: %+v", c)
 	}
 }
 
@@ -133,6 +242,32 @@ func TestStartThenCancel(t *testing.T) {
 	c, code := testkit.Bridge(t, Run, "cancel", r.Job)
 	if code != cli.ExitFailed || c.Status != agent.StatusCancelled || c.SessionID != "thread-123" {
 		t.Fatalf("exit %d, report %+v", code, c)
+	}
+}
+
+func TestJobsListsARunJob(t *testing.T) {
+	t.Setenv("HARNESS_BRIDGE_HOME", t.TempDir())
+	t.Setenv(testkit.FakeEnv, "codex-ok")
+	dir := testkit.GitRepo(t)
+	r, code := testkit.Bridge(t, Run, "run", "--to", "codex", "--bin", testkit.TestExe(t), "--dir", dir, "--prompt", "add hello")
+	if code != cli.ExitOK || r.Status != agent.StatusCompleted {
+		t.Fatalf("exit %d, report %+v", code, r)
+	}
+	var out, errOut bytes.Buffer
+	if code := Run([]string{"jobs", "--dir", dir}, strings.NewReader(""), &out, &errOut); code != cli.ExitOK {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	var list []job.Summary
+	if err := json.Unmarshal(out.Bytes(), &list); err != nil {
+		t.Fatalf("jobs output %q: %v", out.String(), err)
+	}
+	if len(list) != 1 || list[0].Job != r.Job || list[0].Status != agent.StatusCompleted || list[0].Task != "add hello" {
+		t.Fatalf("jobs %+v", list)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := Run([]string{"jobs", "--status", "bogus"}, strings.NewReader(""), &out, &errOut); code != cli.ExitUsage {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
 }
 

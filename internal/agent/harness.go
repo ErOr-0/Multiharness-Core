@@ -104,6 +104,7 @@ type Report struct {
 	Commands     []CommandRun    `json:"commands,omitempty"`
 	Denied       []string        `json:"permission_denied,omitempty"`
 	Git          *GitEvidence    `json:"git,omitempty"`
+	Checks       []CheckResult   `json:"checks,omitempty"`
 	Error        string          `json:"error,omitempty"`
 	Recent       []string        `json:"recent,omitempty"`
 	Usage        json.RawMessage `json:"usage,omitempty"`
@@ -147,6 +148,17 @@ func NextHint(r Report, mcp bool) string {
 		return "harness-bridge wait " + r.Job
 	case r.Status == StatusLost:
 		return ""
+	}
+	if r.Status == StatusCompleted {
+		if failed := failedChecks(r.Checks); failed > 0 {
+			prefix := fmt.Sprintf("%d of %d checks failed; ", failed, len(r.Checks))
+			if a == nil || !a.Resume || r.SessionID == "" {
+				return prefix + "send fixes as a new job with the full context"
+			}
+			return prefix + "to send fixes: " + cont
+		}
+	}
+	switch {
 	case a == nil || !a.Resume || r.SessionID == "":
 		if a != nil && !a.Resume && r.Status != StatusCompleted {
 			return a.Title + " cannot continue a session; send fixes as a new job with the full context"
@@ -210,10 +222,16 @@ func checkCmdShimArgs(bin string, req Request) error {
 func Execute(ctx context.Context, turn Turn, req Request, t *Tracker) Report {
 	a := Named(req.Harness)
 	before, beforeErr := gitStatus(ctx, req.Dir)
+	var beforeTree string
+	treeErr := beforeErr
+	if beforeErr == nil {
+		beforeTree, treeErr = snapshotTree(ctx, req.Dir)
+	}
 	fail := func(msg string) Report {
 		r := t.Snapshot()
 		r.Recent, r.Status, r.Error = nil, StatusFailed, msg
-		r.Git = gitEvidence(req.Dir, before, beforeErr)
+		r.Git = gitEvidence(req.Dir, before, beforeErr, beforeTree, treeErr)
+		r.Checks = skippedChecks(req, "the agent did not run")
 		return r
 	}
 	var promptPath string
@@ -308,7 +326,12 @@ func Execute(ctx context.Context, turn Turn, req Request, t *Tracker) Report {
 			r.Error = describeExit(exitErr, tail.String())
 		}
 	}
-	r.Git = gitEvidence(req.Dir, before, beforeErr)
+	r.Git = gitEvidence(req.Dir, before, beforeErr, beforeTree, treeErr)
+	if len(req.Checks) > 0 && r.Status == StatusCompleted {
+		r.Checks = runChecks(ctx, turn, req, t)
+	} else {
+		r.Checks = skippedChecks(req, "the agent did not complete (status "+r.Status+")")
+	}
 	return r
 }
 
